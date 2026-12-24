@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:12:25 +0100
+Subject: [PATCH 4/6] Aperture: Wait longer for the cameras to show up
+
+CameraX gives up after 6 seconds when the camera HAL reports no cameras,
+and the app then crashes. The HAL needs more time than that when it is
+restarting, for example after switching the sensor mode. Wait up to 30
+seconds instead.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: Ibb1998c4050c198bcfbb8a570659b91f0d6c8159
+---
+ .../lineageos/aperture/ApertureApplication.kt | 24 ++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/lineageos/aperture/ApertureApplication.kt b/app/src/main/java/org/lineageos/aperture/ApertureApplication.kt
+index d64c48a..df6658f 100644
+--- a/app/src/main/java/org/lineageos/aperture/ApertureApplication.kt
++++ b/app/src/main/java/org/lineageos/aperture/ApertureApplication.kt
+@@ -7,7 +7,11 @@ package org.lineageos.aperture
+ 
+ import android.annotation.SuppressLint
+ import android.app.Application
++import androidx.camera.camera2.Camera2Config
+ import androidx.camera.camera2.internal.CameraCompatibilityFilter
++import androidx.camera.core.CameraXConfig
++import androidx.camera.core.ExperimentalRetryPolicy
++import androidx.camera.core.RetryPolicy
+ import com.google.android.material.color.DynamicColors
+ import kotlinx.coroutines.MainScope
+ import org.lineageos.aperture.repositories.CameraRepository
+@@ -15,7 +19,7 @@ import org.lineageos.aperture.repositories.MediaRepository
+ import org.lineageos.aperture.repositories.OverlaysRepository
+ import org.lineageos.aperture.repositories.PreferencesRepository
+ 
+-class ApertureApplication : Application() {
++class ApertureApplication : Application(), CameraXConfig.Provider {
+     private val coroutineScope = MainScope()
+ 
+     val cameraRepository by lazy { CameraRepository(this, coroutineScope, overlaysRepository) }
+@@ -35,4 +39,22 @@ class ApertureApplication : Application() {
+             overlaysRepository.backwardCompatibleCameraIds.asList()
+         )
+     }
++
++    @androidx.annotation.OptIn(ExperimentalRetryPolicy::class)
++    override fun getCameraXConfig() = CameraXConfig.Builder
++        .fromConfig(Camera2Config.defaultConfig())
++        .setCameraProviderInitRetryPolicy(
++            RetryPolicy.Builder(RetryPolicy.DEFAULT)
++                .setTimeoutInMillis(CAMERA_INIT_TIMEOUT_MS)
++                .build()
++        )
++        .build()
++
++    companion object {
++        /**
++         * How long to wait for the cameras to show up. The camera HAL can need more time than the
++         * 6 seconds CameraX waits by default when it is still (re)starting.
++         */
++        private const val CAMERA_INIT_TIMEOUT_MS = 30_000L
++    }
+ }

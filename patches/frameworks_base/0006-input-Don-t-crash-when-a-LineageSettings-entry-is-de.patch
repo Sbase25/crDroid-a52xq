@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:02:31 +0100
+Subject: [PATCH 06/11] input: Don't crash when a LineageSettings entry is
+ deleted
+
+LineageSettingsProvider notifies a deletion with the URI of the whole table. InputSettingsObserver has no observer for that URI, so system_server died with a NullPointerException and Android restarted. Any app with the normal permission to write Lineage settings could trigger it. Refresh all settings in that case.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../android/server/input/InputSettingsObserver.java  | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/input/InputSettingsObserver.java b/services/core/java/com/android/server/input/InputSettingsObserver.java
+index 67340308c..c266e325f 100644
+--- a/services/core/java/com/android/server/input/InputSettingsObserver.java
++++ b/services/core/java/com/android/server/input/InputSettingsObserver.java
+@@ -169,7 +169,17 @@ class InputSettingsObserver extends ContentObserver {
+ 
+     @Override
+     public void onChange(boolean selfChange, Uri uri) {
+-        mObservers.get(uri).accept("setting changed");
++        final Consumer<String> changedObserver = mObservers.get(uri);
++        if (changedObserver != null) {
++            changedObserver.accept("setting changed");
++            return;
++        }
++
++        // LineageSettingsProvider reports a deleted setting with the URI of the whole table, so
++        // any of the settings can be the one that went back to its default.
++        for (Consumer<String> observer : mObservers.values()) {
++            observer.accept("setting deleted");
++        }
+     }
+ 
+     private boolean getBoolean(String settingName, boolean defaultValue) {

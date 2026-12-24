@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 12:19:22 +0100
+Subject: [PATCH 04/11] Camera: read an extra auxiliary camera package list
+
+vendor.camera.aux.packagelist already fills the legacy property size
+limit on some devices. Also check vendor.camera.aux.packagelist.extra.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: Ieea3fedebb3beeb18a3153d9cd1f8c49e0cbddfd
+---
+ core/java/android/hardware/Camera.java | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/core/java/android/hardware/Camera.java b/core/java/android/hardware/Camera.java
+index 1a6be448c..240e2bb87 100644
+--- a/core/java/android/hardware/Camera.java
++++ b/core/java/android/hardware/Camera.java
+@@ -302,7 +302,12 @@ public class Camera {
+         List<String> packageExcludelist = Arrays.asList(
+                 SystemProperties.get("vendor.camera.aux.packageexcludelist", "").split(","));
+ 
+-        return packageList.contains(packageName) && !packageExcludelist.contains(packageName);
++        if (packageExcludelist.contains(packageName)) return false;
++        if (packageList.contains(packageName)) return true;
++
++        // Some devices already fill the legacy system property to its size limit.
++        String extra = SystemProperties.get("vendor.camera.aux.packagelist.extra", "");
++        return !extra.isEmpty() && Arrays.asList(extra.split(",")).contains(packageName);
+     }
+ 
+     /**

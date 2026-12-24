@@ -1,0 +1,240 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 16:51:11 +0100
+Subject: [PATCH 2/3] camera: device: use the full size sensor mode per session
+
+The 64 MP switch starts CamX with overrideForceSensorMode=0, which forces
+the full size sensor mode for every session. That mode only works when one
+of the streams has the full size. For any other picture size the camera
+firmware rejects the configuration (ICP PassManager_ConfigInput error
+0x000A0001) and CamX aborts the provider, so while the switch was on only
+apps that take 64 MP pictures could use the camera.
+
+CHI looks the forced mode up each time it creates a pipeline. Set it for
+the session that is being configured: the full size mode when a stream has
+the full size, and no forced mode in all other cases. This uses
+ExtensionModule::ModifySettings(), the same way as CamX passes its settings
+to CHI.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I72d4c4ead37fdb43262d3cb6a9d800962f8ac5be
+---
+ aidl/camera/device/Android.bp              |  1 +
+ aidl/camera/device/CameraDevice.cpp        | 17 +---
+ aidl/camera/device/CameraDeviceSession.cpp |  5 ++
+ aidl/camera/device/SensorMode.cpp          | 95 ++++++++++++++++++++++
+ aidl/camera/device/SensorMode.h            | 28 +++++++
+ 5 files changed, 130 insertions(+), 16 deletions(-)
+ create mode 100644 aidl/camera/device/SensorMode.cpp
+ create mode 100644 aidl/camera/device/SensorMode.h
+
+diff --git a/aidl/camera/device/Android.bp b/aidl/camera/device/Android.bp
+index 7168f5c..5ba6763 100644
+--- a/aidl/camera/device/Android.bp
++++ b/aidl/camera/device/Android.bp
+@@ -14,6 +14,7 @@ cc_library_shared {
+     srcs: [
+         "CameraDevice.cpp",
+         "CameraDeviceSession.cpp",
++        "SensorMode.cpp",
+         "convert.cpp",
+     ],
+     shared_libs: [
+diff --git a/aidl/camera/device/CameraDevice.cpp b/aidl/camera/device/CameraDevice.cpp
+index 279fe62..96607d2 100644
+--- a/aidl/camera/device/CameraDevice.cpp
++++ b/aidl/camera/device/CameraDevice.cpp
+@@ -7,12 +7,12 @@
+ #define LOG_TAG "CamDev-impl"
+ 
+ #include "CameraDevice.h"
++#include "SensorMode.h"
+ #include "convert.h"
+ 
+ #include <cutils/trace.h>
+ 
+ #include <algorithm>
+-#include <fstream>
+ #include <string>
+ #include <vector>
+ 
+@@ -30,21 +30,6 @@ static constexpr uint32_t kSamsungAvailableSessionKeys = 0x80820000;
+ static constexpr uint32_t kQcfaIsQcfaSensor = 0x802b0000;
+ static constexpr uint32_t kQcfaDimension = 0x802b0001;
+ 
+-// CamX reads this file once, when the provider starts.
+-static constexpr const char* kCamxOverrideSettings =
+-        "/vendor/etc/camera/camxoverridesettings.txt";
+-
+-// Whether CamX is forced into the full size sensor mode. In any other mode it
+-// upscales a binned picture to the full size.
+-static bool isFullSensorModeForced() {
+-    std::ifstream file(kCamxOverrideSettings);
+-    std::string line;
+-    while (std::getline(file, line)) {
+-        if (line == "overrideForceSensorMode=0") return true;
+-    }
+-    return false;
+-}
+-
+ CameraDevice::CameraDevice(
+         sp<SamsungCameraModule> module, const std::string& cameraId,
+         const SortedVector<std::pair<std::string, std::string>>& cameraDeviceNames)
+diff --git a/aidl/camera/device/CameraDeviceSession.cpp b/aidl/camera/device/CameraDeviceSession.cpp
+index 841b7eb..4196224 100644
+--- a/aidl/camera/device/CameraDeviceSession.cpp
++++ b/aidl/camera/device/CameraDeviceSession.cpp
+@@ -8,6 +8,7 @@
+ #define ATRACE_TAG ATRACE_TAG_CAMERA
+ 
+ #include "CameraDeviceSession.h"
++#include "SensorMode.h"
+ 
+ #include <SamsungCameraModule.h>
+ #include <aidl/android/hardware/camera/device/ErrorMsg.h>
+@@ -911,6 +912,10 @@ ndk::ScopedAStatus CameraDeviceSession::configureStreams(
+                 fullSize = true;
+             }
+         }
++        // The full size sensor mode needs a full size stream. Without one the camera
++        // firmware fails and takes the provider down. CHI looks the mode up while it
++        // configures the streams, so choose it for each session.
++        selectSensorMode(fullSize);
+         if (fullSize) {
+             if (paramBuffer != nullptr) fullSizeParams = paramBuffer;
+             camera_metadata_entry client = fullSizeParams.find(kSamsungCameraClient);
+diff --git a/aidl/camera/device/SensorMode.cpp b/aidl/camera/device/SensorMode.cpp
+new file mode 100644
+index 0000000..b553b1d
+--- /dev/null
++++ b/aidl/camera/device/SensorMode.cpp
+@@ -0,0 +1,95 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "CamSensorMode"
++
++#include "SensorMode.h"
++
++#include <dlfcn.h>
++#include <log/log.h>
++
++#include <cstdint>
++#include <fstream>
++#include <string>
++
++namespace android {
++namespace hardware {
++namespace camera {
++namespace device {
++namespace implementation {
++
++// CamX reads this file once, when the provider starts.
++static constexpr const char* kCamxOverrideSettings =
++        "/vendor/etc/camera/camxoverridesettings.txt";
++
++// CamX loads this CHI library into the provider.
++static constexpr const char* kChiOverrideLibrary =
++        "/vendor/lib64/hw/com.qti.chi.override.so";
++
++// Id of overrideForceSensorMode in the settings that CamX shares with CHI.
++static constexpr uint32_t kOverrideForceSensorMode = 6;
++
++// The full size mode is the first one of the sensor. CHI ignores a forced mode
++// that does not exist, and then looks for the best one itself.
++static constexpr int32_t kFullSizeMode = 0;
++static constexpr int32_t kNoForcedMode = -1;
++
++// One setting, as CamX passes it to CHI.
++struct ChiModifySettings {
++    uint32_t id;
++    uint32_t size;
++    void* value;
++};
++
++struct ChiOverride {
++    void* (*getInstance)() = nullptr;
++    void (*modifySettings)(void* instance, void* setting) = nullptr;
++};
++
++static ChiOverride findChiOverride() {
++    ChiOverride chi;
++    void* library = dlopen(kChiOverrideLibrary, RTLD_NOW | RTLD_NOLOAD);
++    if (library != nullptr) {
++        chi.getInstance = reinterpret_cast<decltype(chi.getInstance)>(
++                dlsym(library, "_ZN15ExtensionModule11GetInstanceEv"));
++        chi.modifySettings = reinterpret_cast<decltype(chi.modifySettings)>(
++                dlsym(library, "_ZN15ExtensionModule14ModifySettingsEPv"));
++    }
++    return chi;
++}
++
++bool isFullSensorModeForced() {
++    static const bool forced = [] {
++        std::ifstream file(kCamxOverrideSettings);
++        std::string line;
++        while (std::getline(file, line)) {
++            if (line == "overrideForceSensorMode=0") return true;
++        }
++        return false;
++    }();
++    return forced;
++}
++
++void selectSensorMode(bool fullSize) {
++    if (!isFullSensorModeForced()) return;
++
++    static const ChiOverride chi = findChiOverride();
++    if (chi.getInstance == nullptr || chi.modifySettings == nullptr) {
++        ALOGE("%s: CHI has no way to change the sensor mode", __FUNCTION__);
++        return;
++    }
++
++    int32_t mode = fullSize ? kFullSizeMode : kNoForcedMode;
++    ChiModifySettings setting{kOverrideForceSensorMode, sizeof(mode), &mode};
++    chi.modifySettings(chi.getInstance(), &setting);
++    ALOGI("%s: forced sensor mode is now %d", __FUNCTION__, mode);
++}
++
++}  // namespace implementation
++}  // namespace device
++}  // namespace camera
++}  // namespace hardware
++}  // namespace android
+diff --git a/aidl/camera/device/SensorMode.h b/aidl/camera/device/SensorMode.h
+new file mode 100644
+index 0000000..2f20f2b
+--- /dev/null
++++ b/aidl/camera/device/SensorMode.h
+@@ -0,0 +1,28 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++namespace android {
++namespace hardware {
++namespace camera {
++namespace device {
++namespace implementation {
++
++// Whether CamX was started with the full size sensor mode forced on. In any
++// other mode it upscales a binned picture to the full size.
++bool isFullSensorModeForced();
++
++// Selects the sensor mode for the streams that are configured next: the full
++// size mode, or the one that fits the streams best. Does nothing if CamX was not
++// started with the full size sensor mode forced on.
++void selectSensorMode(bool fullSize);
++
++}  // namespace implementation
++}  // namespace device
++}  // namespace camera
++}  // namespace hardware
++}  // namespace android

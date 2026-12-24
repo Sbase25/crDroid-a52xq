@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 23:56:52 +0100
+Subject: [PATCH 2/6] Aperture: Finish a capture before closing the secure
+ camera
+
+Turning off the screen closes the secure camera, which made CameraX
+abort a photo that was still being taken. On the Galaxy A52 5G a photo
+was lost if the screen was turned off within 0.5 s of pressing the
+shutter, or within about 2 s with the flash.
+
+Wait until the capture is done. A countdown is not a capture yet, so
+don't wait for that.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: Idb90ace8ea2532282f8635a65f6fba77540d780f
+---
+ .../main/java/org/lineageos/aperture/CameraActivity.kt |  2 +-
+ .../org/lineageos/aperture/SecureCameraActivity.kt     | 10 +++++++++-
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index a1e6995..9668b5d 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -149,7 +149,7 @@ import androidx.camera.core.CameraState as CameraXCameraState
+ @androidx.annotation.OptIn(ExperimentalCamera2Interop::class, ExperimentalZeroShutterLag::class)
+ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     // View models
+-    private val viewModel by viewModels<CameraViewModel>()
++    protected val viewModel by viewModels<CameraViewModel>()
+ 
+     // Views
+     private val aspectRatioButton by lazy { findViewById<Button>(R.id.aspectRatioButton) }
+diff --git a/app/src/main/java/org/lineageos/aperture/SecureCameraActivity.kt b/app/src/main/java/org/lineageos/aperture/SecureCameraActivity.kt
+index 13a5f3f..e9c53ed 100644
+--- a/app/src/main/java/org/lineageos/aperture/SecureCameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/SecureCameraActivity.kt
+@@ -10,9 +10,12 @@ import android.content.IntentFilter
+ import android.os.Bundle
+ import android.os.PowerManager
+ import androidx.lifecycle.lifecycleScope
++import kotlinx.coroutines.flow.collectLatest
+ import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.launch
+ import org.lineageos.aperture.ext.broadcastReceiverFlow
++import org.lineageos.aperture.models.CameraState
+ 
+ // Use a different activity for secure camera only. So it can have a different
+ // task affinity from others. This makes sure non-secure camera activity is not
+@@ -29,13 +32,18 @@ class SecureCameraActivity : CameraActivity() {
+         lifecycleScope.launch {
+             broadcastReceiverFlow(
+                 IntentFilter(Intent.ACTION_SCREEN_OFF)
+-            ).filterNotNull().collect {
++            ).filterNotNull().collectLatest {
+                 clearSecureMedias()
+ 
+                 // The broadcast is delivered late if the app was frozen, the camera may already
+                 // be in use again by then. A gallery opened from here is part of the same task
+                 // and is closed as well.
+                 if (!powerManager.isInteractive) {
++                    // Closing the camera aborts a photo or video which is still being captured
++                    viewModel.cameraState.first {
++                        it == CameraState.IDLE || it == CameraState.COUNTDOWN
++                    }
++
+                     finishAndRemoveTask()
+                 }
+             }

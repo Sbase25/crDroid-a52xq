@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 15:57:06 +0100
+Subject: [PATCH 1/2] sdm: don't fail builtin display init when panel features
+ are unavailable
+
+Samsung's libsdmextension.so lacks GetPanelFeatureFactoryIntf, so primary
+display creation failed and the composer never registered.
+
+Change-Id: I7f055bded96f102c6541348ac5c257e71c7a282a
+---
+ sdm/libs/core/display_builtin.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/sdm/libs/core/display_builtin.cpp b/sdm/libs/core/display_builtin.cpp
+index a232a3a..4c6ea7e 100644
+--- a/sdm/libs/core/display_builtin.cpp
++++ b/sdm/libs/core/display_builtin.cpp
+@@ -163,7 +163,9 @@ DisplayError DisplayBuiltIn::Init() {
+ 
+ error = CreatePanelfeatures();
+   if (error != kErrorNone) {
+-    DLOGE("Failed to setup panel feature factory, error: %d", error);
++    DLOGW("Failed to setup panel feature factory, error: %d", error);
++    DLOGW("Panel features unavailable, continuing without them");
++    error = kErrorNone;
+   } else {
+     // Get status of RC enablement property. Default RC is disabled.
+     int rc_prop_value = 0;

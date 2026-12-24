@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:45:12 +0100
+Subject: [PATCH] Telephony: normalize SMSC addresses in AT+CSCA form
+
+Samsung's stock RIL answers GET_SMSC_ADDRESS with the AT+CSCA form,
+"<number>",<type>. Since the dispatcher fills in the SMSC from the SIM
+when the app passes none, that string went into the SUBMIT PDU as is:
+the quotes and type were dropped and the number was encoded with an
+unknown type of number. The network rejected every SMS sent over CS
+with RP cause 96 (invalid mandatory information).
+
+Return a plain number instead, with a '+' when the type is 145
+(international).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: If6cc4d58f7c8ab4b3227ac0bd7f373a55bbbb775
+---
+ .../telephony/IccSmsInterfaceManager.java     | 28 ++++++++++++++++++-
+ 1 file changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
+index 19706c5..d0c33e0 100644
+--- a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
++++ b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
+@@ -950,7 +950,33 @@ public class IccSmsInterfaceManager {
+             mPhone.mCi.getSmscAddress(response);
+             waitForResult(getRequest);
+         }
+-        return (String) getRequest.mResult;
++        return normalizeSmscAddress((String) getRequest.mResult);
++    }
++
++    /**
++     * Some modems (Samsung's stock RIL among them) return the SMSC address in the
++     * AT+CSCA form, for example "\"31612345678\",145". Used as is, the type of
++     * address is lost and the SMSC is encoded as an unknown, not international,
++     * number, so the network rejects every SMS sent over CS with RP cause 96.
++     * Turn it into a plain number and add the '+' when the type is international.
++     */
++    @VisibleForTesting
++    public static String normalizeSmscAddress(String smsc) {
++        if (smsc == null || (smsc.indexOf('"') < 0 && smsc.indexOf(',') < 0)) {
++            return smsc;
++        }
++        String[] parts = smsc.split(",", 2);
++        String number = parts[0].replace("\"", "").trim();
++        if (parts.length == 2 && !number.isEmpty() && !number.startsWith("+")) {
++            try {
++                if (Integer.parseInt(parts[1].trim()) == 145) {
++                    number = "+" + number;
++                }
++            } catch (NumberFormatException e) {
++                // Keep the number as it is.
++            }
++        }
++        return number;
+     }
+ 
+     /**

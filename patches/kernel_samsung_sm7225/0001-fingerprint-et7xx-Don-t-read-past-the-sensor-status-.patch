@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 18:30:02 +0100
+Subject: [PATCH] fingerprint: et7xx: Don't read past the sensor status names
+
+The HAL sets the number of the detected sensor as sensor type, which is
+higher than SENSOR_OK. The debug work used it as an index and printed
+whatever is behind the array to the log every 11 seconds.
+
+Print the last name for all detected sensors, set_sensor_type() already
+does the same.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/fingerprint/et7xx-spi.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/fingerprint/et7xx-spi.c b/drivers/fingerprint/et7xx-spi.c
+index c3d76134e..59a26bbdf 100644
+--- a/drivers/fingerprint/et7xx-spi.c
++++ b/drivers/fingerprint/et7xx-spi.c
+@@ -855,7 +855,8 @@ static void et7xx_work_func_debug(struct work_struct *work)
+ 	pr_info("ldo: %d, sleep: %d, tz: %d, spi_value: 0x%x, type: %s\n",
+ 		etspi->ldo_enabled, gpio_get_value(etspi->sleepPin),
+ 		etspi->tz_mode, etspi->spi_value,
+-		sensor_status[etspi->sensortype + 2]);
++		etspi->sensortype > 0 ? sensor_status[3] :
++					sensor_status[etspi->sensortype + 2]);
+ }
+ 
+ static struct et7xx_data *alloc_platformdata(struct device *dev)

@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:45:14 +0100
+Subject: [PATCH] health: probe Samsung batt_slate_mode for charging control
+
+Without it the HAL loops forever on Qualcomm nodes, never registers, and
+system_server's ChargingControlController blocks until the watchdog fires.
+
+Change-Id: I4ef038a0a41d4cbab51bbd75e5236b5d8d255ddb
+(cherry picked from commit e342d95600818402243ae47fe1aefe7df5a7b0b5)
+---
+ health/aidl/default/ChargingControl.cpp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/health/aidl/default/ChargingControl.cpp b/health/aidl/default/ChargingControl.cpp
+index 6865376..955c727 100644
+--- a/health/aidl/default/ChargingControl.cpp
++++ b/health/aidl/default/ChargingControl.cpp
+@@ -26,6 +26,8 @@ static const std::vector<ChargingEnabledNode> kChargingEnabledNodes = {
+          HEALTH_CHARGING_CONTROL_CHARGING_DISABLED,
+          {}},
+ #else
++        {"/sys/class/power_supply/battery/batt_slate_mode", "0", "1",
++         static_cast<int>(ChargingControlSupportedMode::TOGGLE)},
+         {"/sys/class/power_supply/battery/battery_charging_enabled", "1", "0",
+          static_cast<int>(ChargingControlSupportedMode::TOGGLE) |
+                  static_cast<int>(ChargingControlSupportedMode::BYPASS)},

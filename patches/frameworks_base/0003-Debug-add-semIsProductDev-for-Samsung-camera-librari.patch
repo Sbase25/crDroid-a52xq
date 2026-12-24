@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 12:19:22 +0100
+Subject: [PATCH 03/11] Debug: add semIsProductDev() for Samsung camera
+ libraries
+
+The Samsung CameraX node calls this method during initialization. Report
+debuggable builds as development builds.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: Id70f9086ff0cc6aeeffb8483f09f6b7f0d5ddc9b
+---
+ core/java/android/os/Debug.java | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/core/java/android/os/Debug.java b/core/java/android/os/Debug.java
+index 52e5608c8..c8ff51c2d 100644
+--- a/core/java/android/os/Debug.java
++++ b/core/java/android/os/Debug.java
+@@ -96,6 +96,15 @@ public final class Debug
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
+     private Debug() {}
+ 
++    /**
++     * Compatibility entry point used during Samsung CameraX Node initialization.
++     * Treat only Android debuggable builds as development builds.
++     * @hide
++     */
++    public static boolean semIsProductDev() {
++        return Build.IS_DEBUGGABLE;
++    }
++
+     /*
+      * How long to wait for the debugger to finish sending requests.  I've
+      * seen this hit 800msec on the device while waiting for a response

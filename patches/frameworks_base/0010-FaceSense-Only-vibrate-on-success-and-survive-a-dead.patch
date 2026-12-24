@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:07:22 +0100
+Subject: [PATCH 10/11] FaceSense: Only vibrate on success and survive a dead
+ service
+
+onAuthenticated() is also called when no matching face was found, so the
+phone gave the success vibration each time face unlock failed.
+
+The service can go away while a request is running. The next cancel then
+threw a NullPointerException in system_server, which restarts Android.
+Finish the request with an error instead.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../face/sense/FaceAuthenticationClient.java   | 13 +++++++++++--
+ .../sensors/face/sense/FaceEnrollClient.java   | 18 ++++++++++++++++--
+ 2 files changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java
+index b8a8cb317..923170d6b 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java
+@@ -134,8 +134,15 @@ class FaceAuthenticationClient
+ 
+     @Override
+     protected void stopHalOperation() {
++        final ISenseService daemon = getFreshDaemon();
++        if (daemon == null) {
++            Slog.e(TAG, "Sense service is gone, nothing to cancel");
++            onError(BiometricFaceConstants.FACE_ERROR_HW_UNAVAILABLE, 0 /* vendorCode */);
++            mCallback.onClientFinished(this, false /* success */);
++            return;
++        }
+         try {
+-            getFreshDaemon().cancel();
++            daemon.cancel();
+         } catch (RemoteException e) {
+             Slog.e(TAG, "Remote exception when requesting cancel", e);
+             onError(BiometricFaceConstants.FACE_ERROR_HW_UNAVAILABLE, 0 /* vendorCode */);
+@@ -180,7 +187,9 @@ class FaceAuthenticationClient
+     public void onAuthenticated(BiometricAuthenticator.Identifier identifier,
+             boolean authenticated, ArrayList<Byte> token) {
+         super.onAuthenticated(identifier, authenticated, token);
+-        vibrateSuccess();
++        if (authenticated) {
++            vibrateSuccess();
++        }
+ 
+         mState = STATE_STOPPED;
+         mUsageStats.addEvent(new UsageStats.AuthenticationEvent(
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceEnrollClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceEnrollClient.java
+index 875aab5a2..f8b5121c7 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceEnrollClient.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceEnrollClient.java
+@@ -112,8 +112,15 @@ public class FaceEnrollClient extends EnrollClient<ISenseService> {
+             disabledFeatures.add(disabledFeature);
+         }
+ 
++        final ISenseService daemon = getFreshDaemon();
++        if (daemon == null) {
++            Slog.e(TAG, "Sense service is gone, unable to enroll");
++            onError(BiometricFaceConstants.FACE_ERROR_HW_UNAVAILABLE, 0 /* vendorCode */);
++            mCallback.onClientFinished(this, false /* success */);
++            return;
++        }
+         try {
+-            getFreshDaemon().enroll(SenseUtils.toByteArray(token), mTimeoutSec, SenseUtils.toIntArray(disabledFeatures));
++            daemon.enroll(SenseUtils.toByteArray(token), mTimeoutSec, SenseUtils.toIntArray(disabledFeatures));
+         } catch (RemoteException e) {
+             Slog.e(TAG, "Remote exception when requesting enroll", e);
+             onError(BiometricFaceConstants.FACE_ERROR_UNABLE_TO_PROCESS, 0 /* vendorCode */);
+@@ -123,8 +130,15 @@ public class FaceEnrollClient extends EnrollClient<ISenseService> {
+ 
+     @Override
+     protected void stopHalOperation() {
++        final ISenseService daemon = getFreshDaemon();
++        if (daemon == null) {
++            Slog.e(TAG, "Sense service is gone, nothing to cancel");
++            onError(BiometricFaceConstants.FACE_ERROR_HW_UNAVAILABLE, 0 /* vendorCode */);
++            mCallback.onClientFinished(this, false /* success */);
++            return;
++        }
+         try {
+-            getFreshDaemon().cancel();
++            daemon.cancel();
+         } catch (RemoteException e) {
+             Slog.e(TAG, "Remote exception when requesting cancel", e);
+             onError(BiometricFaceConstants.FACE_ERROR_HW_UNAVAILABLE, 0 /* vendorCode */);

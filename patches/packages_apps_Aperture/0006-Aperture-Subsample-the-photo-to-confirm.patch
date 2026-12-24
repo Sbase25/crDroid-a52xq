@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:19:00 +0100
+Subject: [PATCH 6/6] Aperture: Subsample the photo to confirm
+
+The system refuses to draw bitmaps over 100 MB. The full size of a 64 MP
+sensor takes 256 MB, so the app crashed when another app asked for a
+photo and the result was shown:
+
+java.lang.RuntimeException: Canvas: trying to draw too large(256576512bytes) bitmap.
+
+Decode it no larger than needed, for the inline result as well.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I49d2f1c271fc8e85791e67237f380949478e9dde
+---
+ .../org/lineageos/aperture/CameraActivity.kt  | 10 ++++----
+ .../java/org/lineageos/aperture/ext/Bitmap.kt | 24 +++++++++++++++++++
+ .../aperture/ui/views/CapturePreviewLayout.kt |  9 +++++--
+ 3 files changed, 37 insertions(+), 6 deletions(-)
+
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 705f8f3..219a94f 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -12,7 +12,6 @@ import android.content.Intent
+ import android.content.pm.ActivityInfo
+ import android.content.pm.ApplicationInfo
+ import android.content.pm.PackageManager
+-import android.graphics.BitmapFactory
+ import android.graphics.Color
+ import android.graphics.Rect
+ import android.graphics.drawable.AnimatedVectorDrawable
+@@ -89,6 +88,7 @@ import kotlinx.coroutines.guava.await
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import org.lineageos.aperture.ext.camera2CameraControl
++import org.lineageos.aperture.ext.decodeBitmap
+ import org.lineageos.aperture.ext.flashMode
+ import org.lineageos.aperture.ext.mapToRange
+ import org.lineageos.aperture.ext.px
+@@ -1920,10 +1920,12 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                     // No output URI provided, so return the photo inline as a downscaled Bitmap.
+                     action = "inline-data"
+                     val transform = ExifUtils.getTransform(input)
+-                    val bitmap = input.use { BitmapFactory.decodeStream(input) }
+-                    val scaledAndRotatedBitmap = bitmap.scale(
++                    val bitmap = input.use {
++                        it.decodeBitmap(4 * SINGLE_CAPTURE_INLINE_MAX_SIDE_LEN_PIXELS)
++                    }
++                    val scaledAndRotatedBitmap = bitmap?.scale(
+                         SINGLE_CAPTURE_INLINE_MAX_SIDE_LEN_PIXELS
+-                    ).transform(transform)
++                    )?.transform(transform)
+                     putExtra("data", scaledAndRotatedBitmap)
+                 }
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/ext/Bitmap.kt b/app/src/main/java/org/lineageos/aperture/ext/Bitmap.kt
+index 4e92471..a6f1412 100644
+--- a/app/src/main/java/org/lineageos/aperture/ext/Bitmap.kt
++++ b/app/src/main/java/org/lineageos/aperture/ext/Bitmap.kt
+@@ -6,8 +6,10 @@
+ package org.lineageos.aperture.ext
+ 
+ import android.graphics.Bitmap
++import android.graphics.BitmapFactory
+ import androidx.core.graphics.scale
+ import org.lineageos.aperture.models.Transform
++import java.io.InputStream
+ import kotlin.math.abs
+ import kotlin.math.max
+ import kotlin.math.min
+@@ -267,6 +269,28 @@ internal fun Bitmap.stackBlur(radius: Int): Bitmap {
+     return bitmap
+ }
+ 
++/**
++ * Decode a picture, subsampled until no side is longer than [maxSideLen]. The stream has to
++ * support [InputStream.mark].
++ */
++internal fun InputStream.decodeBitmap(maxSideLen: Int): Bitmap? {
++    val options = BitmapFactory.Options().apply {
++        inJustDecodeBounds = true
++    }
++
++    mark(Int.MAX_VALUE)
++    BitmapFactory.decodeStream(this, null, options)
++    reset()
++
++    options.inJustDecodeBounds = false
++    options.inSampleSize = 1
++    while (max(options.outWidth, options.outHeight) / options.inSampleSize > maxSideLen) {
++        options.inSampleSize *= 2
++    }
++
++    return BitmapFactory.decodeStream(this, null, options)
++}
++
+ internal fun Bitmap.transform(transform: Transform): Bitmap {
+     if (transform == Transform.DEFAULT) {
+         // nothing more to do
+diff --git a/app/src/main/java/org/lineageos/aperture/ui/views/CapturePreviewLayout.kt b/app/src/main/java/org/lineageos/aperture/ui/views/CapturePreviewLayout.kt
+index 344ba35..bc70c64 100644
+--- a/app/src/main/java/org/lineageos/aperture/ui/views/CapturePreviewLayout.kt
++++ b/app/src/main/java/org/lineageos/aperture/ui/views/CapturePreviewLayout.kt
+@@ -6,7 +6,6 @@
+ package org.lineageos.aperture.ui.views
+ 
+ import android.content.Context
+-import android.graphics.BitmapFactory
+ import android.net.Uri
+ import android.util.AttributeSet
+ import android.util.Log
+@@ -18,6 +17,7 @@ import androidx.media3.common.MediaItem
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.ui.PlayerView
+ import org.lineageos.aperture.R
++import org.lineageos.aperture.ext.decodeBitmap
+ import org.lineageos.aperture.ext.smoothRotate
+ import org.lineageos.aperture.models.MediaType
+ import org.lineageos.aperture.models.Rotation
+@@ -111,7 +111,7 @@ class CapturePreviewLayout(context: Context, attrs: AttributeSet?) : ConstraintL
+                     val inputStream = photoInputStream!!
+                     val transform = ExifUtils.getTransform(inputStream)
+                     inputStream.mark(Int.MAX_VALUE)
+-                    val bitmap = BitmapFactory.decodeStream(inputStream)
++                    val bitmap = inputStream.decodeBitmap(PHOTO_MAX_SIDE_LEN_PIXELS)
+                     inputStream.reset()
+                     Log.d(LOG_TAG, "Preview transform=$transform screenRotation=$screenRotation")
+                     imageView.rotation =
+@@ -153,5 +153,10 @@ class CapturePreviewLayout(context: Context, attrs: AttributeSet?) : ConstraintL
+ 
+     companion object {
+         private const val LOG_TAG = "Aperture"
++
++        /**
++         * The system refuses to draw the full size of some sensors.
++         */
++        private const val PHOTO_MAX_SIDE_LEN_PIXELS = 4096
+     }
+ }

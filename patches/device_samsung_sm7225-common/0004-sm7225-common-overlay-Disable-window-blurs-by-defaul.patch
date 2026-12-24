@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:02:31 +0100
+Subject: [PATCH 4/4] sm7225-common: overlay: Disable window blurs by default
+
+Opening the app drawer drops 32 to 38% of the frames with blurs and 3% without them.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ overlay/frameworks/base/core/res/res/values/config.xml | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/overlay/frameworks/base/core/res/res/values/config.xml b/overlay/frameworks/base/core/res/res/values/config.xml
+index d54c7f4..6aef822 100644
+--- a/overlay/frameworks/base/core/res/res/values/config.xml
++++ b/overlay/frameworks/base/core/res/res/values/config.xml
+@@ -143,6 +143,10 @@
+     <!-- -2 is invalid so setting will resort to int value specified above. -->
+     <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">-2</item>
+ 
++    <!-- Window blurs make this GPU drop a third of the frames, so they start out disabled.
++         The user can still turn them on in the settings. -->
++    <bool name="config_disableWindowBlursByDefault">true</bool>
++
+     <!-- Flag indicating whether we should enable the automatic brightness.
+          Software implementation will be used if config_hardware_auto_brightness_available is not set -->
+     <bool name="config_automatic_brightness_available">true</bool>

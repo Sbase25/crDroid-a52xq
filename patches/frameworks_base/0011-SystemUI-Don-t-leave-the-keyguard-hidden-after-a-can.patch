@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:41:55 +0100
+Subject: [PATCH 11/11] SystemUI: Don't leave the keyguard hidden after a
+ canceled exit
+
+When an activity occludes the keyguard while it is going away, the exit
+animation gets canceled and restarted a few times. A RESET that arrives
+after the last exit marks it as canceled although it was already finished
+and the view is hidden. The callback that runs next only tells WM that
+the keyguard is showing again.
+
+From then on WM waits for a keyguard that never becomes visible: the
+screen stays black, also after turning it off and on, because the reset
+that is done when going to sleep does nothing while the view is hidden.
+Only the camera gesture or a restart helped.
+
+Show the view again in that case, and re-lock when going to sleep if the
+view doesn't match the state.
+
+Starting the camera directly after dismissing the keyguard got stuck in 3
+out of 100 tries on the a52xq.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../android/systemui/keyguard/KeyguardViewMediator.java  | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+index a8f17200e..6081d5ef7 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+@@ -1965,6 +1965,10 @@ public class KeyguardViewMediator implements CoreStartable,
+                 // showing, not in the process of going away) then reset its state. Otherwise, let
+                 // this fall through and explicitly re-lock the keyguard.
+                 mPendingReset = true;
++                if (!KeyguardWmStateRefactor.isEnabled() && !mKeyguardStateController.isShowing()) {
++                    // The view is hidden and a reset doesn't bring it back, re-lock as well.
++                    setPendingLock(true);
++                }
+             } else if (
+                     (offReason == WindowManagerPolicyConstants.OFF_BECAUSE_OF_TIMEOUT
+                             && timeout > 0)
+@@ -3894,6 +3898,11 @@ public class KeyguardViewMediator implements CoreStartable,
+                 finishSurfaceBehindRemoteAnimation(true /* showKeyguard */);
+                 setShowingLocked(true /* showing */, true /* force */,
+                             "exitKeyguardAndFinishSurfaceBehindRemoteAnimation - canceled");
++                if (!KeyguardWmStateRefactor.isEnabled() && !mKeyguardStateController.isShowing()) {
++                    // The exit was already finished before it was canceled, so the view is gone.
++                    // Show it again, or WM would wait for a keyguard that never shows up.
++                    showKeyguard(null);
++                }
+                 return;
+             }
+ 

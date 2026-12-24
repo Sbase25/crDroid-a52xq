@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:45:23 +0100
+Subject: [PATCH] service-connectivity: keep AIDL service implementation
+ methods
+
+R8 stripped jarjar-renamed INetworkStatsService overrides from
+NetworkStatsService, crashing system_server with AbstractMethodError
+in NetworkPolicyManagerService.initService.
+
+Change-Id: If8bd11f7d36f3ff9bbdb8d5320374382020aa5af
+---
+ service/proguard.flags | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/service/proguard.flags b/service/proguard.flags
+index ed9a65f..f0d41d5 100644
+--- a/service/proguard.flags
++++ b/service/proguard.flags
+@@ -19,3 +19,10 @@
+ -keepclassmembers class * extends **android.net.ConnectivityManager$NetworkCallback {
+     public void onLocalNetworkInfoChanged(**android.net.Network, **android.net.LocalNetworkInfo);
+ }
++
++# Keep AIDL service implementations. Their methods take jarjar-renamed parameter types, so R8
++# cannot match them to the (un-renamed) library interface and would strip them as unused,
++# causing AbstractMethodError in system_server (e.g. INetworkStatsService.registerUsageCallback).
++-keepclassmembers class * extends android.os.Binder {
++    public *;
++}

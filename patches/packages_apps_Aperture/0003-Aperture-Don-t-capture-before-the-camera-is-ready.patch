@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:02:31 +0100
+Subject: [PATCH 3/6] Aperture: Don't capture before the camera is ready
+
+The shutter button already works while the camera service is starting, for example right after it was restarted. CameraX then throws an IllegalStateException with "Camera not initialized." and the app closes. Ignore the button until the camera is bound.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I12e9fbf0f913a721e94cb56f13b1c3519ff2c68e
+---
+ .../lineageos/aperture/viewmodels/CameraViewModel.kt   | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+index 01d2461..68beaac 100644
+--- a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
++++ b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+@@ -1030,6 +1030,11 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
+             return
+         }
+ 
++        // Bail out if the camera isn't ready yet, the controller would throw
++        if (cameraController.cameraInfo == null) {
++            return
++        }
++
+         cameraState.value = CameraState.TAKING_PHOTO
+ 
+         val photoOutputStream = if (inSingleCaptureMode.value) {
+@@ -1164,6 +1169,11 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
+             return
+         }
+ 
++        // Bail out if the camera isn't ready yet, the controller would throw
++        if (cameraController.cameraInfo == null) {
++            return
++        }
++
+         // Disallow state changes while we are about to prepare for recording video
+         cameraState.value = CameraState.PRE_RECORDING_VIDEO
+ 

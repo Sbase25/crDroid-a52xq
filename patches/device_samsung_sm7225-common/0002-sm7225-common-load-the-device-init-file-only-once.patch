@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:38:43 +0100
+Subject: [PATCH 2/4] sm7225-common: load the device init file only once
+
+crDroid sets ro.product.vendor.name to the device name, so both imports
+pointed to init.a52xq.rc and every action in it ran twice. Among others,
+the 64 MP switch restarted the camera provider twice, and init then made it
+wait 5 seconds. There is no init file for a product name.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ init/init.target.rc | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/init/init.target.rc b/init/init.target.rc
+index 46b5577..7394785 100644
+--- a/init/init.target.rc
++++ b/init/init.target.rc
+@@ -29,7 +29,6 @@
+ 
+ import /vendor/etc/init/hw/init.samsung.rc
+ import /vendor/etc/init/hw/init.${ro.product.vendor.device}.rc
+-import /vendor/etc/init/hw/init.${ro.product.vendor.name}.rc
+ 
+ on early-init
+     write /proc/sys/kernel/sched_boost 1

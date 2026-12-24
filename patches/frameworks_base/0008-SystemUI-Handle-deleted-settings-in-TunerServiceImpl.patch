@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:12:26 +0100
+Subject: [PATCH 08/11] SystemUI: Handle deleted settings in TunerServiceImpl
+
+LineageSettingsProvider notifies with the URI of the whole table when a
+setting is deleted. That URI has no key, so the ConcurrentHashMap lookup
+crashed SystemUI. Reload all tunables in that case.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../src/com/android/systemui/tuner/TunerServiceImpl.java     | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java b/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
+index 34e10e910..c1d3ba899 100644
+--- a/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
+@@ -466,6 +466,11 @@ public class TunerServiceImpl extends TunerService {
+                 int flags, int userId) {
+             for (Uri u : uris) {
+                 String key = mListeningUris.get(u);
++                if (key == null) {
++                    // Deleting a setting notifies with the URI of the whole table.
++                    reloadAll();
++                    continue;
++                }
+                 if (userId == mUserTracker.getUserId() || isLineageGlobal(key)) {
+                     reloadSetting(u);
+                 }

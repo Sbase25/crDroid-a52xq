@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:46:47 +0100
+Subject: [PATCH 05/11] SystemUI: open a camera from the lock screen when
+ several are installed
+
+With two apps that handle the secure camera intent and no default,
+the camera shortcut and the power button double press need the app
+chooser. That can't be shown on the lock screen, so the user had to
+unlock first. Use the default for the regular camera intent if there
+is one, otherwise the preinstalled camera.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I30c16aac88f403a66c8ab5ca803cfcf3a6c0450b
+---
+ .../android/systemui/camera/CameraIntents.kt  | 30 ++++++++++++++++++-
+ 1 file changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt b/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt
+index 113758621..9f2f05d9b 100644
+--- a/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt
++++ b/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt
+@@ -56,10 +56,38 @@ class CameraIntents {
+         @JvmStatic
+         fun getSecureCameraIntent(context: Context, userId: Int): Intent {
+             val intent = Intent(DEFAULT_SECURE_CAMERA_INTENT_ACTION)
+-            getOverrideCameraPackage(context, userId)?.let { intent.setPackage(it) }
++            (getOverrideCameraPackage(context, userId) ?: chooseSecureCameraPackage(context, userId))
++                ?.let { intent.setPackage(it) }
+             return intent.addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+         }
+ 
++        /**
++         * The app chooser can't be shown on top of the lock screen, so with several secure cameras
++         * and no default the user would have to unlock first. Use the default for the regular camera
++         * intent if there is one, otherwise the preinstalled camera.
++         */
++        private fun chooseSecureCameraPackage(context: Context, userId: Int): String? {
++            val pm = context.packageManager
++            val intent = Intent(DEFAULT_SECURE_CAMERA_INTENT_ACTION)
++            val flags = PackageManager.MATCH_DEFAULT_ONLY
++            val cameras =
++                pm.queryIntentActivitiesAsUser(intent, flags, userId).map {
++                    it.activityInfo.applicationInfo
++                }
++            fun defaultFor(action: String): String? {
++                val name =
++                    pm.resolveActivityAsUser(Intent(action), flags, userId)
++                        ?.activityInfo
++                        ?.packageName
++                return name?.takeIf { cameras.any { camera -> camera.packageName == it } }
++            }
++            if (cameras.size < 2 || defaultFor(DEFAULT_SECURE_CAMERA_INTENT_ACTION) != null) {
++                return null
++            }
++            return defaultFor(DEFAULT_INSECURE_CAMERA_INTENT_ACTION)
++                ?: cameras.firstOrNull { it.isSystemApp() }?.packageName
++        }
++
+         @JvmStatic
+         fun isSecureCameraIntent(intent: Intent?): Boolean {
+             return intent?.getAction()?.equals(DEFAULT_SECURE_CAMERA_INTENT_ACTION) ?: false

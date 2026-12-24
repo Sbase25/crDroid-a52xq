@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 18:09:42 +0100
+Subject: [PATCH 3/3] camera: device: offer the full size as JPEG only
+
+The full size of the Quad Bayer sensor was also listed for YUV pictures.
+CamX needs the com.qti.node.remosaic component for those, which neither
+the vendor blobs nor the stock firmware contain. A session with such a
+stream is configured, but the first request fails and the app gets a
+camera device error.
+
+Full size JPEG pictures use another path and keep working.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I1d1434c1dee74fb11b6d704b5e56c9411fe27e43
+---
+ aidl/camera/device/CameraDevice.cpp | 14 ++++++--------
+ 1 file changed, 6 insertions(+), 8 deletions(-)
+
+diff --git a/aidl/camera/device/CameraDevice.cpp b/aidl/camera/device/CameraDevice.cpp
+index 96607d2..340fcfa 100644
+--- a/aidl/camera/device/CameraDevice.cpp
++++ b/aidl/camera/device/CameraDevice.cpp
+@@ -113,7 +113,8 @@ ndk::ScopedAStatus CameraDevice::getCameraCharacteristics(CameraMetadata* _aidl_
+             // frame duration lists it under the high resolution sizes, so apps only
+             // use it when they ask for high resolution capture.
+             // Only do so while the full size sensor mode is on: without it the
+-            // pictures would be upscaled ones.
++            // pictures would be upscaled ones. Offer JPEG only, the vendor blobs lack
++            // the remosaic node that CamX needs for full size YUV pictures.
+             camera_metadata_entry_t isQcfa = metadata.find(kQcfaIsQcfaSensor);
+             camera_metadata_entry_t qcfa = metadata.find(kQcfaDimension);
+             camera_metadata_entry_t pixelArray =
+@@ -126,18 +127,15 @@ ndk::ScopedAStatus CameraDevice::getCameraCharacteristics(CameraMetadata* _aidl_
+                 camera_metadata_entry_t sc =
+                         metadata.find(ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS);
+                 std::vector<int32_t> cfg(sc.data.i32, sc.data.i32 + sc.count);
+-                for (int32_t f : {HAL_PIXEL_FORMAT_BLOB, HAL_PIXEL_FORMAT_YCbCr_420_888}) {
+-                    cfg.insert(cfg.end(),
+-                               {f, w, h, ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT});
+-                }
++                cfg.insert(cfg.end(), {HAL_PIXEL_FORMAT_BLOB, w, h,
++                                       ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT});
+                 metadata.update(ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, cfg.data(),
+                                 cfg.size());
+                 camera_metadata_entry_t md =
+                         metadata.find(ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS);
+                 std::vector<int64_t> dur(md.data.i64, md.data.i64 + md.count);
+-                for (int64_t f : {HAL_PIXEL_FORMAT_BLOB, HAL_PIXEL_FORMAT_YCbCr_420_888}) {
+-                    dur.insert(dur.end(), {f, (int64_t)w, (int64_t)h, 333333333LL});
+-                }
++                dur.insert(dur.end(),
++                           {HAL_PIXEL_FORMAT_BLOB, (int64_t)w, (int64_t)h, 333333333LL});
+                 metadata.update(ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS, dur.data(),
+                                 dur.size());
+                 camera_metadata_entry_t st = metadata.find(ANDROID_SCALER_AVAILABLE_STALL_DURATIONS);

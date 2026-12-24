@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:30:48 +0100
+Subject: [PATCH 09/11] WMShell: Give the focus back when the focused display
+ is removed
+
+Closing a freeform window removes its virtual display without a transition
+that moves the focus back to the default display. Launcher then kept using
+the removed display, so the recents button did nothing until SystemUI
+restarted.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../shell/transition/FocusTransitionObserver.java   | 13 +++++++++++++
+ .../android/wm/shell/transition/Transitions.java    |  8 ++++++++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java
+index e48623814..edd0eeebc 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java
+@@ -175,6 +175,19 @@ public class FocusTransitionObserver {
+         }
+     }
+ 
++    /**
++     * Called when a display is gone. No transition moves the focus back to the default display
++     * then, so the listeners would keep using a display that no longer exists.
++     */
++    public void onDisplayRemoved(int displayId) {
++        if (mFocusedDisplayId == displayId) {
++            updateFocusedDisplay(DEFAULT_DISPLAY);
++            mTmpTasksToBeNotified.forEach(this::notifyTaskFocusChanged);
++            mTmpTasksToBeNotified.clear();
++        }
++        mFocusedTaskOnDisplay.remove(displayId);
++    }
++
+     private void updateFocusedTaskPerDisplay(RunningTaskInfo task, int displayId) {
+         final RunningTaskInfo lastFocusedTaskOnDisplay =
+                 mFocusedTaskOnDisplay.get(displayId);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
+index 4ff801855..d286adb96 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
+@@ -441,6 +441,14 @@ public class Transitions implements RemoteCallable<Transitions>,
+         // Pre-load the instance.
+         TransitionMetrics.getInstance();
+ 
++        mDisplayController.addDisplayWindowListener(
++                new DisplayController.OnDisplaysChangedListener() {
++                    @Override
++                    public void onDisplayRemoved(int displayId) {
++                        mFocusTransitionObserver.onDisplayRemoved(displayId);
++                    }
++                });
++
+         mShellCommandHandler.addCommandCallback("transitions", this, this);
+         mShellCommandHandler.addDumpCallback(this::dump, this);
+     }

@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 15:11:19 +0100
+Subject: [PATCH 02/11] SystemUI: don't delay a doze pulse behind the screen
+ off transition
+
+After the screen turns off, the move into doze is delayed by 4 seconds.
+A pulse requested in that time, such as a finger on the under display
+fingerprint sensor in AOD, waited for that delay before the screen state
+was applied, so the fingerprint touch reached the HAL up to 4 seconds late.
+Apply the screen state of the pulse right away.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Id14fb18363f09aaa00d75e997b92eeab5a6c9d91
+---
+ .../src/com/android/systemui/doze/DozeScreenState.java   | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/doze/DozeScreenState.java b/packages/SystemUI/src/com/android/systemui/doze/DozeScreenState.java
+index 6ee0dec04..090f1132a 100644
+--- a/packages/SystemUI/src/com/android/systemui/doze/DozeScreenState.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/DozeScreenState.java
+@@ -23,6 +23,7 @@ import static com.android.systemui.doze.DozeMachine.State.DOZE_AOD;
+ import static com.android.systemui.doze.DozeMachine.State.DOZE_AOD_PAUSED;
+ import static com.android.systemui.doze.DozeMachine.State.DOZE_AOD_PAUSING;
+ import static com.android.systemui.doze.DozeMachine.State.DOZE_PULSE_DONE;
++import static com.android.systemui.doze.DozeMachine.State.DOZE_REQUEST_PULSE;
+ 
+ import android.hardware.biometrics.BiometricAuthenticator;
+ import android.os.Handler;
+@@ -160,6 +161,14 @@ public class DozeScreenState implements DozeMachine.Part {
+         final boolean turningOff = (oldState.isAlwaysOn() && newState == DOZE)
+                 || (oldState == DOZE_AOD_PAUSING && newState == DOZE_AOD_PAUSED);
+         final boolean justInitialized = oldState == DozeMachine.State.INITIALIZED;
++        if (messagePending && newState == DOZE_REQUEST_PULSE
++                && screenState == Display.STATE_ON) {
++            // A pulse, such as a finger on the under display fingerprint sensor, must not wait
++            // for the delayed transition into doze that follows turning the screen off.
++            mHandler.removeCallbacks(mApplyPendingScreenState);
++            applyScreenState(screenState);
++            return;
++        }
+         if (messagePending || justInitialized || pulseEnding || turningOn) {
+             // During initialization, we hide the navigation bar. That is however only applied after
+             // a traversal; setting the screen state here is immediate however, so it can happen

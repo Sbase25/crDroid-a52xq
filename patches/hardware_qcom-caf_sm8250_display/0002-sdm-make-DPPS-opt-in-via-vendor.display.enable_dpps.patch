@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 17:00:47 +0100
+Subject: [PATCH 2/2] sdm: make DPPS opt-in via vendor.display.enable_dpps
+
+Samsung panels ship no ltm_config_<panel>.xml, and libdpps crashes the
+composer (DPPS_THREAD SIGSEGV) when LTM config parsing fails.
+
+Change-Id: I34d43021794988eaaeeff5a7c69a7ef39a27a432
+---
+ sdm/libs/core/display_builtin.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/sdm/libs/core/display_builtin.cpp b/sdm/libs/core/display_builtin.cpp
+index 4c6ea7e..d5154a2 100644
+--- a/sdm/libs/core/display_builtin.cpp
++++ b/sdm/libs/core/display_builtin.cpp
+@@ -1006,6 +1006,13 @@ void DppsInfo::Init(DppsPropIntf *intf, const std::string &panel_name) {
+     return;
+   }
+ 
++  int enable_dpps = 0;
++  Debug::GetProperty(DISPLAY_PROP("enable_dpps"), &enable_dpps);
++  if (enable_dpps != 1) {
++    DLOGI("DPPS disabled (set vendor.display.enable_dpps=1 to enable)");
++    return;
++  }
++
+   DppsDisplayInfo info_payload = {};
+   DisplayError ret = intf->DppsProcessOps(kDppsGetDisplayInfo, &info_payload, sizeof(info_payload));
+   if (ret != kErrorNone) {

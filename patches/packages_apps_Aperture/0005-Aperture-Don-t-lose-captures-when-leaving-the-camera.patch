@@ -1,0 +1,255 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:19:00 +0100
+Subject: [PATCH 5/6] Aperture: Don't lose captures when leaving the camera
+
+CameraX closes the camera as soon as the activity is stopped or its
+preview view is gone, which aborts a photo that is still being captured.
+At the full size of a 64 MP sensor that takes more than a second, so the
+photo was lost when the screen was turned off or the user went back or
+home right after pressing the shutter button.
+
+Bind the camera to a lifecycle that follows the activity but doesn't
+stop before the photo is saved. Wait for at most 5 seconds, that's how
+long Android allows a stopped app to use the camera. Going back while a
+photo is being taken only moves the activity to the background, as the
+preview view would be gone otherwise.
+
+Going back to the camera while a photo or video was still being saved or
+the timer was running crashed the app, as the use cases were bound again
+before it was idle. A video that wasn't finalized yet was left behind
+without its index. Wait for the camera to be idle first.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I376b8fe465a58c6f15e1460e740df84735e9f2cc
+---
+ app/src/main/AndroidManifest.xml              |  1 +
+ .../org/lineageos/aperture/CameraActivity.kt  | 76 ++++++++++++++++++-
+ .../aperture/viewmodels/CameraViewModel.kt    | 30 +++++++-
+ 3 files changed, 105 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index b35ef1f..61fbaf0 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -22,6 +22,7 @@
+         android:name="android.permission.READ_EXTERNAL_STORAGE"
+         android:maxSdkVersion="28" />
+     <uses-permission android:name="android.permission.RECORD_AUDIO" />
++    <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <uses-permission
+         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+         android:maxSdkVersion="28" />
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 9668b5d..705f8f3 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -24,6 +24,7 @@ import android.os.Bundle
+ import android.os.Handler
+ import android.os.Looper
+ import android.os.Message
++import android.os.PowerManager
+ import android.provider.MediaStore
+ import android.util.Log
+ import android.view.GestureDetector
+@@ -67,6 +68,9 @@ import androidx.core.view.isInvisible
+ import androidx.core.view.isVisible
+ import androidx.core.view.updateLayoutParams
+ import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.LifecycleRegistry
+ import androidx.lifecycle.lifecycleScope
+ import androidx.lifecycle.repeatOnLifecycle
+ import coil3.load
+@@ -80,6 +84,7 @@ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.collect
+ import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.guava.await
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+@@ -189,6 +194,10 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+     // System services
+     private val keyguardManager by lazy { getSystemService(KeyguardManager::class.java) }
++    private val powerManager by lazy { getSystemService(PowerManager::class.java) }
++
++    // Camera lifecycle
++    private val cameraLifecycleOwner by lazy { CameraLifecycleOwner() }
+ 
+     /**
+      * The currently shown URI.
+@@ -644,6 +653,20 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         super.onDestroy()
+     }
+ 
++    override fun finish() {
++        when {
++            // In single capture mode a photo that isn't confirmed would be discarded anyway
++            viewModel.cameraState.value != CameraState.TAKING_PHOTO
++                    || viewModel.inSingleCaptureMode.value -> super.finish()
++
++            // Destroying the activity closes the camera and aborts the photo being taken. Only
++            // leave the screen, like the system does for activities started by the launcher.
++            isTaskRoot -> moveTaskToBack(true)
++
++            else -> viewModel.afterPhoto { super.finish() }
++        }
++    }
++
+     override fun onKeyDown(keyCode: Int, event: KeyEvent?) = when (capturePreviewLayout.isVisible) {
+         true -> super.onKeyDown(keyCode, event)
+         false -> handleHardwareKeyDown(keyCode, event) ?: super.onKeyDown(keyCode, event)
+@@ -710,6 +733,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+         launch {
+             viewModel.cameraConfiguration.collectLatest { cameraConfiguration ->
++                // The last photo or video may not be saved yet if we were stopped in the meantime
++                viewModel.cameraState.first { it == CameraState.IDLE }
++
+                 bindCameraUseCases(cameraConfiguration)
+             }
+         }
+@@ -1630,7 +1656,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         viewModel.cameraController.setEnabledUseCases(cameraUseCases)
+ 
+         // Bind camera controller to lifecycle
+-        viewModel.cameraController.bindToLifecycle(this)
++        viewModel.cameraController.bindToLifecycle(cameraLifecycleOwner)
+ 
+         // Wait for camera to be ready
+         lifecycleScope.launch {
+@@ -2117,6 +2143,54 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         }
+     }
+ 
++    /**
++     * [LifecycleOwner] for the camera. It follows the activity, but doesn't stop until the photo
++     * being taken is saved.
++     */
++    private inner class CameraLifecycleOwner : LifecycleOwner {
++        override val lifecycle = LifecycleRegistry(this)
++
++        private val wakeLock = powerManager.newWakeLock(
++            PowerManager.PARTIAL_WAKE_LOCK, "Aperture:Photo"
++        )
++
++        private var waitingForPhoto = false
++
++        init {
++            this@CameraActivity.lifecycle.addObserver(LifecycleEventObserver { _, event ->
++                onActivityEvent(event)
++            })
++        }
++
++        private fun onActivityEvent(event: Lifecycle.Event) {
++            // We catch up with the activity once the photo is saved
++            if (waitingForPhoto) {
++                return
++            }
++
++            if (event != Lifecycle.Event.ON_STOP || isChangingConfigurations
++                || viewModel.cameraState.value != CameraState.TAKING_PHOTO
++            ) {
++                lifecycle.handleLifecycleEvent(event)
++                return
++            }
++
++            waitingForPhoto = true
++
++            // The screen may be off, don't let the device sleep yet
++            wakeLock.acquire(CameraViewModel.PHOTO_TIMEOUT.inWholeMilliseconds)
++
++            viewModel.afterPhoto {
++                if (wakeLock.isHeld) {
++                    wakeLock.release()
++                }
++
++                waitingForPhoto = false
++                lifecycle.currentState = this@CameraActivity.lifecycle.currentState
++            }
++        }
++    }
++
+     companion object {
+         private val LOG_TAG = CameraActivity::class.simpleName!!
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+index 68beaac..56785e8 100644
+--- a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
++++ b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+@@ -33,6 +33,7 @@ import androidx.core.location.LocationRequestCompat
+ import androidx.lifecycle.ViewModel
+ import androidx.lifecycle.asFlow
+ import androidx.lifecycle.viewModelScope
++import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.channels.awaitClose
+@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.shareIn
+ import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.withTimeoutOrNull
+ import org.lineageos.aperture.ext.applicationContext
+ import org.lineageos.aperture.ext.broadcastReceiverFlow
+ import org.lineageos.aperture.ext.flashMode
+@@ -97,6 +99,7 @@ import java.util.concurrent.ExecutorService
+ import java.util.concurrent.Executors
+ import java.util.concurrent.atomic.AtomicInteger
+ import kotlin.reflect.safeCast
++import kotlin.time.Duration.Companion.seconds
+ 
+ /**
+  * [ViewModel] representing a camera session. This data is used to receive
+@@ -1010,6 +1013,26 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
+      */
+     fun canRestartCamera() = cameraState.value == CameraState.IDLE
+ 
++    /**
++     * Run [block] once no photo is being taken anymore. Closing the camera any earlier aborts the
++     * capture, which takes more than a second for the full size of some sensors.
++     */
++    fun afterPhoto(block: () -> Unit) {
++        if (cameraState.value != CameraState.TAKING_PHOTO) {
++            block()
++            return
++        }
++
++        // Don't use the scope of the view model, the activity may be destroyed in the meantime
++        CoroutineScope(Dispatchers.Main.immediate).launch {
++            withTimeoutOrNull(PHOTO_TIMEOUT) {
++                cameraState.first { it != CameraState.TAKING_PHOTO }
++            }
++
++            block()
++        }
++    }
++
+     /**
+      * Select another camera.
+      *
+@@ -1232,8 +1255,8 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
+                                 mediaRepository.broadcastNewVideo(it.outputResults.outputUri)
+                             }
+                         }
+-                        cameraState.value = CameraState.IDLE
+                         videoRecording.value = null
++                        cameraState.value = CameraState.IDLE
+                     }
+                 }
+             }
+@@ -1878,6 +1901,11 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
+ 
+         private const val SINGLE_CAPTURE_PHOTO_BUFFER_INITIAL_SIZE_BYTES = 8 * 1024 * 1024 // 8 MiB
+ 
++        /**
++         * How long to wait for a photo to be saved after the activity is stopped.
++         */
++        val PHOTO_TIMEOUT = 5.seconds
++
+         private val cameraFacingComparator = Comparator.comparingInt<CameraFacing> {
+             when (it) {
+                 CameraFacing.UNKNOWN -> 3

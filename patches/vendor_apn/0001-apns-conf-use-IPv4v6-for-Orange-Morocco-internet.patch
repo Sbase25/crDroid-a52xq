@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:03:02 +0100
+Subject: [PATCH] apns-conf: use IPv4v6 for Orange Morocco internet
+
+On LTE, Orange Morocco (604 00) hands out an address for the IPv4-only
+internet1.meditel.ma bearer but passes no traffic, so the data network
+never validates. A user confirmed that LTE data works once the APN
+protocol is IPv4/IPv6.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Ie339f3164589528e233a57b3173daa789495efc6
+---
+ upstream/apns-conf.xml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/upstream/apns-conf.xml b/upstream/apns-conf.xml
+index 459e4a6..d28fe19 100644
+--- a/upstream/apns-conf.xml
++++ b/upstream/apns-conf.xml
+@@ -72391,6 +72391,8 @@
+         authtype="1"
+         carrier_id="902"
+         password="MEDINET"
++        protocol="IPV4V6"
++        roaming_protocol="IPV4V6"
+         type="default,supl"
+         user="MEDINET"
+     />

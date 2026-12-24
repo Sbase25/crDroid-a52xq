@@ -1,0 +1,229 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 11:37:40 +0100
+Subject: [PATCH] WIP overgrowth LOS24 bring-up (2026-12-09)
+
+Change-Id: I2ea0bab0da8d7ee0ff7f7522baa49c5e2017b684
+---
+ samples/VirtualDeviceManager/Android.bp       | 102 ------------------
+ .../VirtualDeviceManager/Android.bp.disabled  | 102 ++++++++++++++++++
+ 2 files changed, 102 insertions(+), 102 deletions(-)
+ delete mode 100644 samples/VirtualDeviceManager/Android.bp
+ create mode 100644 samples/VirtualDeviceManager/Android.bp.disabled
+
+diff --git a/samples/VirtualDeviceManager/Android.bp b/samples/VirtualDeviceManager/Android.bp
+deleted file mode 100644
+index df47c5a..0000000
+--- a/samples/VirtualDeviceManager/Android.bp
++++ /dev/null
+@@ -1,102 +0,0 @@
+-package {
+-    default_team: "trendy_team_virtual_device_framework",
+-    default_applicable_licenses: ["Android-Apache-2.0"],
+-}
+-
+-android_app {
+-    name: "VdmHost",
+-    manifest: "host/AndroidManifest.xml",
+-    sdk_version: "system_current",
+-    min_sdk_version: "34",
+-    privileged: true,
+-    privapp_allowlist: "host/com.example.android.vdmdemo.host.xml",
+-    srcs: [
+-        "host/src/**/*.java",
+-    ],
+-    resource_dirs: [
+-        "host/res",
+-    ],
+-    static_libs: [
+-        "VdmCommonLib",
+-        "android.companion.flags-aconfig-java",
+-        "android.companion.virtualdevice.flags-aconfig-java",
+-        "display_flags_lib",
+-        "androidx.annotation_annotation",
+-        "androidx.appcompat_appcompat",
+-        "androidx.core_core",
+-        "androidx.preference_preference",
+-        "com.google.android.material_material",
+-        "guava",
+-        "hilt_android",
+-    ],
+-    lint: {
+-        baseline_filename: "lint-baseline2.xml",
+-    },
+-}
+-
+-android_app {
+-    name: "VdmClient",
+-    manifest: "client/AndroidManifest.xml",
+-    sdk_version: "current",
+-    min_sdk_version: "33",
+-    srcs: [
+-        "client/src/**/*.java",
+-    ],
+-    resource_dirs: [
+-        "client/res",
+-    ],
+-    static_libs: [
+-        "VdmCommonLib",
+-        "androidx.annotation_annotation",
+-        "androidx.appcompat_appcompat",
+-        "androidx.preference_preference",
+-        "androidx.recyclerview_recyclerview",
+-        "androidx-constraintlayout_constraintlayout",
+-        "guava",
+-        "hilt_android",
+-    ],
+-}
+-
+-android_app {
+-    name: "VdmDemos",
+-    manifest: "demos/AndroidManifest.xml",
+-    sdk_version: "current",
+-    min_sdk_version: "34",
+-    srcs: [
+-        "demos/src/**/*.java",
+-        "demos/src/**/*.kt",
+-    ],
+-    resource_dirs: [
+-        "demos/res",
+-    ],
+-    static_libs: [
+-        "androidx.annotation_annotation",
+-        "androidx.appcompat_appcompat",
+-        "com.google.android.material_material",
+-    ],
+-    lint: {
+-        baseline_filename: "lint-baseline.xml",
+-    },
+-}
+-
+-android_library {
+-    name: "VdmCommonLib",
+-    manifest: "common/AndroidManifest.xml",
+-    sdk_version: "current",
+-    min_sdk_version: "33",
+-    srcs: [
+-        "common/src/**/*.java",
+-        "common/proto/*.proto",
+-    ],
+-    resource_dirs: [
+-        "common/res",
+-    ],
+-    proto: {
+-        type: "lite",
+-    },
+-    static_libs: [
+-        "androidx.appcompat_appcompat",
+-        "guava",
+-        "hilt_android",
+-    ],
+-}
+diff --git a/samples/VirtualDeviceManager/Android.bp.disabled b/samples/VirtualDeviceManager/Android.bp.disabled
+new file mode 100644
+index 0000000..df47c5a
+--- /dev/null
++++ b/samples/VirtualDeviceManager/Android.bp.disabled
+@@ -0,0 +1,102 @@
++package {
++    default_team: "trendy_team_virtual_device_framework",
++    default_applicable_licenses: ["Android-Apache-2.0"],
++}
++
++android_app {
++    name: "VdmHost",
++    manifest: "host/AndroidManifest.xml",
++    sdk_version: "system_current",
++    min_sdk_version: "34",
++    privileged: true,
++    privapp_allowlist: "host/com.example.android.vdmdemo.host.xml",
++    srcs: [
++        "host/src/**/*.java",
++    ],
++    resource_dirs: [
++        "host/res",
++    ],
++    static_libs: [
++        "VdmCommonLib",
++        "android.companion.flags-aconfig-java",
++        "android.companion.virtualdevice.flags-aconfig-java",
++        "display_flags_lib",
++        "androidx.annotation_annotation",
++        "androidx.appcompat_appcompat",
++        "androidx.core_core",
++        "androidx.preference_preference",
++        "com.google.android.material_material",
++        "guava",
++        "hilt_android",
++    ],
++    lint: {
++        baseline_filename: "lint-baseline2.xml",
++    },
++}
++
++android_app {
++    name: "VdmClient",
++    manifest: "client/AndroidManifest.xml",
++    sdk_version: "current",
++    min_sdk_version: "33",
++    srcs: [
++        "client/src/**/*.java",
++    ],
++    resource_dirs: [
++        "client/res",
++    ],
++    static_libs: [
++        "VdmCommonLib",
++        "androidx.annotation_annotation",
++        "androidx.appcompat_appcompat",
++        "androidx.preference_preference",
++        "androidx.recyclerview_recyclerview",
++        "androidx-constraintlayout_constraintlayout",
++        "guava",
++        "hilt_android",
++    ],
++}
++
++android_app {
++    name: "VdmDemos",
++    manifest: "demos/AndroidManifest.xml",
++    sdk_version: "current",
++    min_sdk_version: "34",
++    srcs: [
++        "demos/src/**/*.java",
++        "demos/src/**/*.kt",
++    ],
++    resource_dirs: [
++        "demos/res",
++    ],
++    static_libs: [
++        "androidx.annotation_annotation",
++        "androidx.appcompat_appcompat",
++        "com.google.android.material_material",
++    ],
++    lint: {
++        baseline_filename: "lint-baseline.xml",
++    },
++}
++
++android_library {
++    name: "VdmCommonLib",
++    manifest: "common/AndroidManifest.xml",
++    sdk_version: "current",
++    min_sdk_version: "33",
++    srcs: [
++        "common/src/**/*.java",
++        "common/proto/*.proto",
++    ],
++    resource_dirs: [
++        "common/res",
++    ],
++    proto: {
++        type: "lite",
++    },
++    static_libs: [
++        "androidx.appcompat_appcompat",
++        "guava",
++        "hilt_android",
++    ],
++}

@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sbase25 <92627224+Sbase25@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:02:31 +0100
+Subject: [PATCH 07/11] wm: Let a device disable window blurs by default
+
+Some GPUs support cross window blurs but can't draw them in time. Add an overlay that turns them off as long as the user never touched the setting. The value is stored, so that the settings app, the quick settings tile and the launcher agree with it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ core/res/res/values/config.xml                  |  4 ++++
+ core/res/res/values/symbols.xml                 |  1 +
+ .../com/android/server/wm/BlurController.java   | 17 +++++++++++++++++
+ 3 files changed, 22 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index c1e8a7a47..903afafc0 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -218,6 +218,10 @@
+          off features. -->
+     <bool name="config_avoidGfxAccel">false</bool>
+ 
++    <!-- Whether window blurs are disabled until the user enables them. For devices with a GPU
++         that supports blurs but can't draw them without dropping frames. -->
++    <bool name="config_disableWindowBlursByDefault">false</bool>
++
+     <!-- Device configuration setting the minfree tunable in the lowmemorykiller in the kernel.
+          A high value will cause the lowmemorykiller to fire earlier, keeping more memory
+          in the file cache and preventing I/O thrashing, but allowing fewer processes to
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 9be70a39e..4d4c6f2a1 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -312,6 +312,7 @@
+   <java-symbol type="bool" name="config_multi_audio_focus_enabled_default" />
+   <java-symbol type="bool" name="config_spatial_audio_head_tracking_enabled_default" />
+   <java-symbol type="bool" name="config_avoidGfxAccel" />
++  <java-symbol type="bool" name="config_disableWindowBlursByDefault" />
+   <java-symbol type="bool" name="config_bluetooth_address_validation" />
+   <java-symbol type="integer" name="config_chooser_max_targets_per_row" />
+   <java-symbol type="bool" name="config_flipToScreenOffEnabled" />
+diff --git a/services/core/java/com/android/server/wm/BlurController.java b/services/core/java/com/android/server/wm/BlurController.java
+index 03639449c..eb3045f18 100644
+--- a/services/core/java/com/android/server/wm/BlurController.java
++++ b/services/core/java/com/android/server/wm/BlurController.java
+@@ -19,6 +19,7 @@ package com.android.server.wm;
+ import static android.view.CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED;
+ 
+ import android.content.BroadcastReceiver;
++import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+@@ -31,6 +32,8 @@ import android.provider.Settings;
+ import android.view.ICrossWindowBlurEnabledListener;
+ import android.view.TunnelModeEnabledListener;
+ 
++import com.android.internal.R;
++
+ /**
+  * Keeps track of the different factors that determine whether cross-window blur is enabled
+  * or disabled. Also keeps a list of all interested listeners and notifies them when the
+@@ -75,6 +78,7 @@ final class BlurController {
+         }, filter, null, null);
+         mInPowerSaveMode = powerManager.isPowerSaveMode();
+ 
++        initBlurDisabledSetting();
+         context.getContentResolver().registerContentObserver(
+                 Settings.Global.getUriFor(Settings.Global.DISABLE_WINDOW_BLURS), false,
+                 new ContentObserver(null) {
+@@ -135,6 +139,19 @@ final class BlurController {
+         mBlurEnabledListeners.finishBroadcast();
+     }
+ 
++    /**
++     * Stores the default of the device if the setting has no value yet, so that the settings app
++     * and the launcher see the same value as this class.
++     */
++    private void initBlurDisabledSetting() {
++        final ContentResolver resolver = mContext.getContentResolver();
++        if (mContext.getResources().getBoolean(R.bool.config_disableWindowBlursByDefault)
++                && Settings.Global.getString(resolver, Settings.Global.DISABLE_WINDOW_BLURS)
++                        == null) {
++            Settings.Global.putInt(resolver, Settings.Global.DISABLE_WINDOW_BLURS, 1);
++        }
++    }
++
+     private boolean getBlurDisabledSetting() {
+         return Settings.Global.getInt(mContext.getContentResolver(),
+                 Settings.Global.DISABLE_WINDOW_BLURS, 0) == 1;
