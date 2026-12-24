@@ -39,9 +39,9 @@ Fixed in this build:
 
 ## Status
 
-Tested on one SM-A526B, partly with test builds from earlier the same day: all camera lenses, photos, video from 480p to 4K, speakers, microphones, torch, Wi-Fi, hotspot, GPS, sensors, SD card, USB file transfer, alarms, split screen, floating windows, screen recording, Widevine L1, and updating without losing data.
+Tested on one SM-A526B, partly with test builds from earlier the same day: calls, SMS, mobile data (4G and 5G), fingerprint, face unlock, NFC (reading a card), Bluetooth audio, wired headphones, USB OTG, casting, all camera lenses, photos, video from 480p to 4K, speakers, microphones, torch, Wi-Fi, hotspot, GPS, sensors, SD card, USB file transfer, alarms, split screen, floating windows, screen recording, Widevine L1, and updating without losing data.
 
-Not tested on crDroid yet: calls, SMS, mobile data, fingerprint, face unlock, NFC, Bluetooth audio, wired headphones, USB OTG, casting and 25 W charging. All of these except face unlock work in my [LineageOS 24 build](https://github.com/Sbase25/android_device_samsung_a52xq), which uses the same device code. Please let me know how they do here.
+Not tested on crDroid yet: 25 W charging and contactless payments. 25 W charging works in my [LineageOS 24 build](https://github.com/Sbase25/android_device_samsung_a52xq), which uses the same device code.
 
 Known issues:
 
@@ -49,7 +49,7 @@ Known issues:
 - After a restart it takes 1 to 3 minutes before GPS sees any satellites.
 - A photo with flash is lost when you leave the camera within about half a second.
 - Dual SIM: one user of my LineageOS build had no signal bars with two SIMs. The fix is included but not confirmed. I can only test one SIM.
-- MMS: one user of my LineageOS build cannot send MMS. The cause is not known yet.
+- MMS: I can't test it, because the Dutch providers no longer support MMS. One user of my LineageOS build cannot send MMS. The cause is not known yet.
 
 ## Installing
 
